@@ -1161,7 +1161,7 @@ async function vaoPhong() {
     MA = ma; KHOA = khoa; TEN = tenDung; CFG = cfg;
     lsGhi("kt-phien", { ma, khoa, ten: tenDung });
     loi.textContent = "";
-    if (TAB_VAO === "nop") moNopBai(); else if (!lsDoc("kt-da-xem-hoat", 0)) chieuHoatCanh(batDauNghe); else batDauNghe();
+    if (TAB_VAO === "nop") moNopBai(); else if (!lsDoc(khoaDaXemHoatCanh(), false)) chieuHoatCanh(batDauNghe, true); else batDauNghe();
   } catch (e) { loi.textContent = "Không kết nối được: " + (e.message || e) + ". Kiểm tra mạng rồi thử lại."; }
   finally { $("nut-vao").disabled = false; }
 }
@@ -3138,46 +3138,62 @@ const HOAT = [
 const LOI_KEU_GOI = ["Hỡi đồng bào toàn quốc!", "Chúng ta muốn hòa bình, chúng ta phải nhân nhượng.", "Nhưng chúng ta càng nhân nhượng, thực dân Pháp càng lấn tới,", "vì chúng quyết tâm cướp nước ta lần nữa!", "Không! Chúng ta thà hy sinh tất cả,", "chứ nhất định không chịu mất nước,", "nhất định không chịu làm nô lệ.", "Hỡi đồng bào! Chúng ta phải đứng lên!"];
 let HC = null;   // {canh, t0, xong, vong, cv, ctx}
 
-function chieuHoatCanh(xong) {
+function khoaDaXemHoatCanh() { return `kt-da-xem-hoat:${MA}:${KHOA}`; }
+function chieuHoatCanh(xong, batBuoc = false) {
+  if (HC) return;
   let lop = $("m-hoat");
   if (!lop) {
     lop = document.createElement("div"); lop.id = "m-hoat";
     lop.innerHTML = `<canvas id="hc-cv"></canvas>
       <div class="hc-nhan" id="hc-nhan"></div>
-      <button class="hc-bo" onclick="ketHoatCanh()">Bỏ qua ⏭</button>
+      <button class="hc-bo" id="hc-bo" onclick="ketHoatCanh()">Bỏ qua ⏭</button>
       <div class="hc-duoi"><div class="hc-loi" id="hc-loi"></div>
         <div class="hc-dieu"><div class="hc-tien" id="hc-tien"></div><button class="nut nho phu" id="hc-tiep" onclick="sangCanh(HC.canh + 1)">Tiếp ▶</button><button class="nut do an" id="hc-vao" onclick="ketHoatCanh()">Vào làm bài ⚔️</button></div></div>`;
     document.body.appendChild(lop);
   }
   lop.classList.remove("an");
   const cv = $("hc-cv");
-  HC = { canh: 0, t0: performance.now(), xong, cv, ctx: cv.getContext("2d"), am: {} };
+  HC = { canh: 0, t0: performance.now(), xong, cv, ctx: cv.getContext("2d"), am: {},
+    batBuoc, daXemHet: false, khoa: khoaDaXemHoatCanh(), manAn: [] };
+  $("hc-bo").classList.toggle("an", batBuoc);
+  if (batBuoc) {
+    document.activeElement?.blur();
+    HC.manAn = Array.from(document.body.children).filter(e => e !== lop && !e.inert);
+    HC.manAn.forEach(e => { e.inert = true; });
+  }
   $("hc-tien").innerHTML = HOAT.map(() => "<i></i>").join("");
   sangCanh(0);
   cancelAnimationFrame(HC.vong); HC.vong = requestAnimationFrame(veHoatCanh);
   try { am = am || new (window.AudioContext || window.webkitAudioContext)(); am.resume(); } catch (e) {}
 }
-function sangCanh(i) {
-  if (!HC) return;
+function sangCanh(i, tuDong = false) {
+  if (!HC || (HC.batBuoc && i !== 0 && !tuDong)) return;
   if (i >= HOAT.length) { ketHoatCanh(); return; }
   HC.canh = i; HC.t0 = performance.now(); HC.am = {};
   $("hc-nhan").textContent = HOAT[i].nhan;
   $("hc-loi").textContent = "";
   $("hc-tien").querySelectorAll("i").forEach((e, j) => e.className = j < i ? "qua" : j === i ? "dang" : "");
   const cuoi = i === HOAT.length - 1;
-  $("hc-tiep").classList.toggle("an", cuoi); $("hc-vao").classList.toggle("an", !cuoi);
-  if (cuoi) setTimeout(() => $("hc-vao").focus(), 50);
+  $("hc-tiep").classList.toggle("an", HC.batBuoc || cuoi);
+  $("hc-vao").classList.toggle("an", HC.batBuoc || !cuoi);
+  if (cuoi && !HC.batBuoc) setTimeout(() => $("hc-vao").focus(), 50);
 }
 function ketHoatCanh() {
-  if (!HC) return;
+  if (!HC || (HC.batBuoc && !HC.daXemHet)) return;
   cancelAnimationFrame(HC.vong);
-  const xong = HC.xong; HC = null;
+  const { xong, manAn, batBuoc, khoa } = HC;
+  HC = null;
+  manAn.forEach(e => { e.inert = false; });
   $("m-hoat").classList.add("an");
-  lsGhi("kt-da-xem-hoat", 1);
+  if (batBuoc) lsGhi(khoa, true);
   if (xong) xong();
 }
 document.addEventListener("keydown", (e) => {
   if (!HC) return;
+  if (HC.batBuoc && !HC.daXemHet) {
+    if (["Escape", "ArrowRight", " ", "Enter"].includes(e.key)) e.preventDefault();
+    return;
+  }
   if (e.key === "Escape") ketHoatCanh();
   else if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); HC.canh === HOAT.length - 1 ? ketHoatCanh() : sangCanh(HC.canh + 1); }
 });
@@ -3196,7 +3212,14 @@ function veHoatCanh(now) {
   VE_HOAT[S.ve](c, w, h, t, now);
   // mờ dần đầu cảnh
   if (t < .6) { c.fillStyle = `rgba(0,0,0,${1 - t / .6})`; c.fillRect(0, 0, w, h); }
-  if (t >= S.dai && HC.canh < HOAT.length - 1) sangCanh(HC.canh + 1);
+  if (t >= S.dai) {
+    if (HC.canh < HOAT.length - 1) sangCanh(HC.canh + 1, true);
+    else if (HC.batBuoc && !HC.daXemHet) {
+      HC.daXemHet = true;
+      $("hc-vao").classList.remove("an");
+      $("hc-vao").focus();
+    }
+  }
 }
 const motLan = (k, f) => { if (HC && !HC.am[k]) { HC.am[k] = 1; f(); } };
 function tiengNo(to) { amNgan(to ? 70 : 110, to ? .9 : .5, "sawtooth", to ? .5 : .3, 30); amNgan(50, .7, "square", .15, 25, .03); }
